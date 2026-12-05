@@ -16,10 +16,14 @@ from typing import Literal
 # !-- Paths --! #
 # ------------- #
 
-data_folder = os.path.join(
-    os.path.dirname(__file__), "data"
-)
-os.makedirs(data_folder, exist_ok=True)
+# data_folder = os.path.join(
+#     os.path.dirname(__file__), "data"
+# )
+# os.makedirs(data_folder, exist_ok=True)
+
+oplanet_path = os.environ.get("OPLANET", os.path.join(os.path.expanduser("~"), ".oplanet"))
+os.makedirs(oplanet_path, exist_ok=True)
+
 
 # ------------ #
 # !-- URLs --! #
@@ -57,16 +61,16 @@ def get_filename(source: Literal["eu", "nasa"]):
 def archive_filename(source: Literal["eu", "nasa"]):
     suffix = get_suffix(source)
     archive_filenames = [
-        file for file in os.listdir(data_folder) if file.endswith(suffix)
+        file for file in os.listdir(oplanet_path) if file.endswith(suffix)
     ]
 
     if len(archive_filenames) > 1:
         Message(f"More than one file found for source {source} in archive: {archive_filenames}. This should not happen. Keeping only the most recent file.", "!")
         archive_filenames.sort(reverse=True)
         for filename in archive_filenames[1:]:
-            os.remove(os.path.join(data_folder, filename))
+            os.remove(os.path.join(oplanet_path, filename))
         archive_filenames = [
-            file for file in os.listdir(data_folder) if file.endswith(suffix)
+            file for file in os.listdir(oplanet_path) if file.endswith(suffix)
         ] # only one should be left
     assert len(archive_filenames) <= 1, f"More than one file found for source {source} in archive: {archive_filenames}. This should not happen."
 
@@ -88,7 +92,7 @@ def download_nasa_exoplanet_archive():
         response = requests.get(nasa_url, params=nasa_params)
     response.raise_for_status()
     
-    with open(os.path.join(data_folder, get_filename("nasa")), "wb") as f:
+    with open(os.path.join(oplanet_path, get_filename("nasa")), "wb") as f:
         f.write(response.content)
         
         
@@ -101,7 +105,7 @@ def download_eu_exoplanet_catalog():
         response = requests.get(eu_url)
     response.raise_for_status()
     
-    with open(os.path.join(data_folder, get_filename("eu")), "wb") as f:
+    with open(os.path.join(oplanet_path, get_filename("eu")), "wb") as f:
         f.write(response.content)
 
 
@@ -118,8 +122,8 @@ def refresh_data(source: Literal["eu", "nasa"]):
     if archive_file is not None:
         # 1. Save the file in case the rest fails, so that
         # we can restore it later
-        file_checkpoint = open(os.path.join(data_folder, archive_file), "rb").read()
-        os.remove(os.path.join(data_folder, archive_file))
+        file_checkpoint = open(os.path.join(oplanet_path, archive_file), "rb").read()
+        os.remove(os.path.join(oplanet_path, archive_file))
         Message(f"Deleted {os.path.basename(archive_file)}.", "?")
     
     # 2. Download new file
@@ -131,7 +135,7 @@ def refresh_data(source: Literal["eu", "nasa"]):
     except Exception as e:
         # If download fails, restore the old file
         if archive_file is not None:
-            with open(os.path.join(data_folder, archive_file), "wb") as f:
+            with open(os.path.join(oplanet_path, archive_file), "wb") as f:
                 f.write(file_checkpoint)
             Message(f"Restored {os.path.basename(archive_file)}.", "?")
         raise e
@@ -167,12 +171,12 @@ def get_database(source: Literal["eu", "nasa"]) -> pd.DataFrame:
             filepath = archive_filename("eu")
             assert filepath is not None, "No Exoplanet.eu catalog file found in archive. Please refresh it with the `refresh()` static method."
             database_eu = pd.read_csv(
-                os.path.join(data_folder, filepath), low_memory=False
+                os.path.join(oplanet_path, filepath), low_memory=False
             )
         return database_eu
     elif source == "nasa":
         if database_nasa is None:
             filepath = archive_filename("nasa")
             assert filepath is not None, "No NASA Exoplanet Archive file found in archive. Please refresh it with the `NSystem.refresh()` static method."
-            database_nasa = pd.read_csv(os.path.join(data_folder, filepath), low_memory=False)
+            database_nasa = pd.read_csv(os.path.join(oplanet_path, filepath), low_memory=False)
         return database_nasa

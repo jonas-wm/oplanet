@@ -1,19 +1,20 @@
 from oakley import *
+from .data_loaders import oplanet_path
 
+Message.title("OPLANET", "#")
+Message("Welcome! Downloading necessary datasets for oplanet.").par(
+f"""
+The present script resets the `oplanet` data directory, which is located at: "{cstr(oplanet_path):y}".
+You can change this location by setting the environment variable `OPLANET` to a different path,
+and running this script again. The datasets will be downloaded from the internet and stored in this directory,
+so that they do not get erased when you update the package, and it additionally allows you to access if you need
+them for a different project.
 
-Message("(Re)initializing the datasets for oplanet.").par(
-"""
-The current function overwrites existing datasets by loading their new versions
-from the internet (but won't erase anything if the download fails). This is useful
-to ensure that the datasets are up to date (espacially for the NASA Exoplanet Archive
-where new discoveries or measurements might be added frequently).
+If you wish to fully reset the datasets, delete (or move) the directory "{cstr(oplanet_path):y}"
+and run this script again. This script will still only overwrite the Nasa Exoplanet Archive
+dataset and the inversion files. Filter profiles / cached values retrieved from simbad will be kept.
 """
 )
-ok = Message("Do you want to continue? [y/n]", "?").input(parser=lambda x: "y" in x.lower())
-
-if not ok:
-    Message("Aborting.", "!")
-    exit(0)
 
 
 Message.title("Nasa Exoplanet Archive")

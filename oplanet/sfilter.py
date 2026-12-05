@@ -5,6 +5,7 @@ from astropy import constants as const
 import numpy as np
 from typing import Literal
 import matplotlib.pyplot as plt
+from .data_loaders import oplanet_path
 
 
 # ------------------- #
@@ -12,8 +13,9 @@ import matplotlib.pyplot as plt
 # ------------------- #
 
 import os
-current_dir = os.path.dirname(os.path.abspath(__file__))
-cache_dir = os.path.join(current_dir, "data")
+# current_dir = os.path.dirname(os.path.abspath(__file__))
+# cache_dir = os.path.join(current_dir, "data")
+cache_dir = oplanet_path
 cache_path = os.path.join(cache_dir, "svo_filters_cache.json")
 os.makedirs(cache_dir, exist_ok=True)
 import json

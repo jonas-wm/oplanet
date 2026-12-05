@@ -2,12 +2,13 @@
 from oakley import XConfig
 import os
 from copy import deepcopy
+from .data_loaders import oplanet_path
 
 # ---------------- #
 # !-- Filepath --! #
 # ---------------- #
 
-dirname = os.path.join(os.path.dirname(__file__), "data")
+dirname = oplanet_path
 os.makedirs(dirname, exist_ok=True)
 
 

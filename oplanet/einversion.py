@@ -11,8 +11,9 @@ import pandas as pd
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator
 from typing import Literal
+from .data_loaders import oplanet_path
 
-model_folder = os.path.join(os.path.dirname(__file__), "data", "evolutionary_models")
+model_folder = os.path.join(oplanet_path, "evolutionary_models")
 os.makedirs(model_folder, exist_ok=True)
 
 # ------------- #

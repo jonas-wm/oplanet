@@ -14,15 +14,13 @@ from .star_utils import get_distance_pc
 import requests
 import io
 from astropy.table import Table
+from .data_loaders import oplanet_path
 
 # ------------- #
 # !-- Files --! #
 # ------------- #
 
-data_folder = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "data"
-)
+data_folder = oplanet_path
 os.makedirs(data_folder, exist_ok=True)
 cache_path = os.path.join(data_folder, "gsystem_cache.csv")
 
