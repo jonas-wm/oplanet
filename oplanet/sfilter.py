@@ -6,6 +6,7 @@ import numpy as np
 from typing import Literal
 import matplotlib.pyplot as plt
 from .data_loaders import oplanet_path
+from .vega_spectrum import vega
 
 
 # ------------------- #
@@ -183,7 +184,7 @@ class SFilter:
                 fwhm = filter_info["FWHM"] * 1e-10
                 mag_sys = filter_info["MagSys"]
                 zero_point_jy = filter_info["ZeroPoint"]
-                detector_type = "photon_counter" if filter_info["DetectorType"] == "0" else "energy_counter"
+                detector_type = "photon_counter" if filter_info["DetectorType"] == "1" else "energy_counter"
 
                 # 2. Load transmission data
                 table = fps.get_transmission_data(filter_id).to_pandas()
@@ -227,6 +228,119 @@ class SFilter:
         """
         with open(cache_path, "w") as f:
             json.dump({}, f)
+
+    @staticmethod
+    def add_filter(
+        filter_id: str,
+        wavelengths: np.ndarray,
+        transmission: np.ndarray,
+        detector_type: Literal["photon_counter", "energy_counter"] = "energy_counter",
+    ) -> None:
+        """
+        Adds a new filter profile that might not be available in the SVO database. This will add
+        the filter information to the cache, so that you can use it like any other filter.
+
+        Parameters
+        ----------
+        filter_id : str
+            Unique filter identifier, formatted as "FACILITY/INSTRUMENT.FILTER" (e.g. "JWST/MIRI.F1500W").
+            If the filter is already in the cache, it will be overwritten.
+        wavelengths : np.ndarray
+            Wavelengths of the transmission curve (in meters).
+        transmission : np.ndarray
+            Transmission values of the transmission curve (between 0 and 1).
+            Corresponds to the probability of a photon at a given wavelength
+            to be counted by the detector.
+        detector_type : Literal["photon_counter", "energy_counter"]
+            Type of detector associated with the filter. This is important for photometry calculations.
+            It can be either "photon_counter" or "energy_counter".
+
+        Notes
+        -----
+        If the filter is already in cache, it will be overwritten.
+
+        Magnitude system will be set to Vega by default.
+        """
+        # 1. Compute filter properties
+        mean_wavelength = np.trapezoid(wavelengths * transmission, wavelengths) / np.trapezoid(transmission, wavelengths)
+        if detector_type == "photon_counter":
+            pivot_wavelength = np.sqrt(np.trapezoid(wavelengths * transmission, wavelengths) / np.trapezoid(transmission / wavelengths, wavelengths))
+        elif detector_type == "energy_counter":
+            pivot_wavelength = np.sqrt(np.trapezoid(transmission, wavelengths) / np.trapezoid(transmission / wavelengths**2, wavelengths))
+        else:
+            raise ValueError(f"Invalid detector type: {detector_type}. Must be either 'photon_counter' or 'energy_counter'.")
+        ref_wavelength = pivot_wavelength
+
+        effective_width = np.trapezoid(transmission, wavelengths) / np.max(transmission)
+        peak_wavelength = wavelengths[np.argmax(transmission)]
+
+        # 2. Compute fwhm
+        half_max = np.max(transmission) / 2
+        min_wavelength = np.min(wavelengths[transmission >= half_max])
+        max_wavelength = np.max(wavelengths[transmission >= half_max])
+        fwhm = max_wavelength - min_wavelength
+        wavelength_central = (min_wavelength + max_wavelength) / 2
+
+        min_wavelength = np.min(wavelengths[transmission >= 0.01 * np.max(transmission)])
+        max_wavelength = np.max(wavelengths[transmission >= 0.01 * np.max(transmission)])
+
+        # 3. Compute vega stuff
+        vega_flux_jy = vega.at(wavelengths) # in Jy
+        frequency_conversion_kernel = const.c.value / wavelengths**2
+        detector_type_kernel = wavelengths if detector_type == "photon_counter" else 1
+        photometry = np.trapezoid(
+            vega_flux_jy * transmission * frequency_conversion_kernel * detector_type_kernel,
+            wavelengths
+        ) / np.trapezoid(
+            transmission * frequency_conversion_kernel * detector_type_kernel,
+            wavelengths
+        )
+        zero_point_jy = photometry
+        eff_wl = np.trapezoid(
+            detector_type_kernel * frequency_conversion_kernel * wavelengths * transmission * vega_flux_jy, wavelengths
+        ) / np.trapezoid(
+            detector_type_kernel  * frequency_conversion_kernel * vega_flux_jy * transmission, wavelengths
+        )
+        phot_wavelength = pivot_wavelength # i don't care about it, default value
+
+        # 4. Set filter info
+        filter_dict = {
+            "filter_id": filter_id,
+            "filter": filter_id.split(".")[-1],
+            "facility": filter_id.split("/")[0],
+            "instrument": filter_id.split("/")[1].split(".")[0],
+            "wavelength_ref": float(ref_wavelength),
+            "wavelength_mean": float(mean_wavelength),
+            "wavelength_eff": float(eff_wl),
+            "wavelength_min": float(min_wavelength),
+            "wavelength_max": float(max_wavelength),
+            "effective_bandwidth": float(effective_width),
+            "wavelength_central": float(wavelength_central),
+            "wavelength_pivot": float(pivot_wavelength),
+            "wavelength_peak": float(peak_wavelength),
+            "wavelength_phot": float(phot_wavelength),
+            "fwhm": float(fwhm),
+            "mag_sys": "Vega",
+            "zero_point_jy": float(zero_point_jy),
+            "wl": wavelengths.tolist(),
+            "tr": transmission.tolist(),
+            "detector_type": detector_type
+        }
+        cache = json.load(open(cache_path, "r"))
+        if not filter_id in cache:
+            Message(f"Adding {filter_id} to SVO filter cache...", "#")
+        else:
+            Message(f"Overwriting {filter_id} in SVO filter cache...", "?")
+
+        cache[filter_id] = filter_dict
+        
+        with open(cache_path, "w") as f:
+            f.write(
+                SFilter._custom_json_dump(cache, indent=4)
+            )
+
+
+
  
 
 
@@ -797,8 +911,36 @@ class SFilter:
                 return True
         return False
 
-    
+
 if __name__ == "__main__":
+    sfilter = SFilter("F1140C", facility="JWST", instrument="MIRI")
+    SFilter.add_filter(
+        "test/test.test",
+        wavelengths=sfilter.wl,
+        transmission=sfilter.tr,
+        detector_type=sfilter.detector_type
+    )
+    sfilter_test = SFilter.from_id("test/test.test")
+
+    for sfilter,label in zip([sfilter, sfilter_test], ["Original", "Test"]):
+        Message(f"F1140C - {label}").list({
+            "Mean wavelength (m)": f"{sfilter.wl_mean:.4e}",
+            "Pivot wavelength (m)": f"{sfilter.wl_pivot:.4e}",
+            "Effective wavelength (m)": f"{sfilter.wl_eff:.4e}",
+            "Effective bandwidth (m)": f"{sfilter.effective_bandwidth:.4e}",
+            "Bandwidth (m)": f"{sfilter.bandwidth:.4e}",
+            "Detector type": sfilter.detector_type,
+            "Zero point (Jy)": f"{sfilter.vega_zeropoint_jy:.4e}",
+            "FWHM (m)": f"{sfilter.fwhm:.4e}",
+            "Wavelength min (m)": f"{sfilter.wl_min:.4e}",
+            "Wavelength max (m)": f"{sfilter.wl_max:.4e}",
+            "Wavelength central (m)": f"{sfilter.wl_central:.4e}",
+            "Wavelength peak (m)": f"{sfilter.wl_peak:.4e}",
+            "Wavelength phot (m)": f"{sfilter._filter_info['wavelength_phot']:.4e}"
+        })
+
+
+if __name__ == "__main__2":
 
     miri_filters = SFilter.get_filters("JWST", "MIRI")
     SFilter.plot_all([filter.id for filter in miri_filters])
